@@ -21,6 +21,16 @@ go to `C:\koffient-work\results\` (runs.jsonl, quality.jsonl, logs/, raw/).
 | `tools_q1.txt`, `tools_q2.txt` | The six-tool prompt and the same prefix with another question |
 | `summarize_opt.py` | Summary of the `phone-opt.sh` output |
 
+Known issues, found in review (left as run):
+- `opt_device.sh`: `date +%s%N` gives garbage on Android, so `wall_ms` in `*-cache.txt` is meaningless; use the
+  llama.cpp timings in `*.err`. Its `--prio 0,1,2` run measured only the default (llama-bench takes one value).
+- `phone-cache2.sh`: the "loaded:" line is empty (the grep does not match the server log); that the four servers
+  were different is shown by slot file sizes and token counts instead.
+- `phone-final.sh`: its cache part has no port-free check (the two servers there differ in cold time and slot size).
+- `phone-profile.sh`: the per-CPU report fails (`--sort cpu` is not a simpleperf key).
+- `burn-test.sh`: pinning to a single core fails while the kernel keeps idle big cores offline; the version here
+  leaves placement to the scheduler.
+
 ## quality/
 
 | Script | What it measures |

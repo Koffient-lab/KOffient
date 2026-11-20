@@ -26,8 +26,9 @@ if [ "$K" = 1 ]; then
   $TS $BIN/llama-bench -m $M -t 4 -p 512 -n 0 -ub 128,256,512 -fa on,off -r 3 -lm none -o json \
     > $O/$T-knobs.json 2> $O/$T-knobs.err
   sleep 60
-  # Thread pool: spin-waiting (poll) keeps every core at 98% and heats the phone, which throttles to ~73% of the
-  # top clock; strict pinning; thread priority.
+  # Thread pool: spin-waiting (poll) keeps every core at 98%; the idea was that it heats the phone and costs clock
+  # (the cores run at ~73% of the top clock, cause not established). Strict pinning. Note: llama-bench takes one
+  # --prio value, so the "0,1,2" run below only repeated the default.
   state > $O/$T-threads.state
   $TS $BIN/llama-bench -m $M -t 4 -p 512 -n 64 -r 3 -lm none --poll 0,50,100 -o json \
     > $O/$T-poll.json 2> $O/$T-poll.err

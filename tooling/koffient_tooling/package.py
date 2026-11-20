@@ -27,9 +27,11 @@ COMMON_RUNTIME = {
     "load_mode": "none",  # LLAMA_LOAD_MODE_NONE: with mmap the repacked weights and the file pages are both resident
     "flash_attn": "on",  # required by the quantised V cache below
     "n_ctx": 4096,
-    "kv_cache_type": "q8_0",  # K and V; quality unchanged on the fast set, -160/-220 MB at n_ctx 4096
-    "kv_cache_note": "q8_0 slows reading a prompt on a phone CPU by 25-39%; with the prompt cache that hits only the "
-                     "one-off computation of the fixed prefix and long new inputs (tool results, history). Use f16 if "
+    "kv_cache_type": "q8_0",  # K and V; fast-set quality unchanged on the GPU, -162/-219 MB at n_ctx 4096 on the phone
+    "kv_cache_note": "q8_0 slows reading a prompt on a phone CPU: on a OnePlus 9R the six-tool request without a cache "
+                     "goes 33 -> 46 s for Granite q4_k_m (+38%) and 13 -> 23 s for Qwen3 (+74%). With the prompt cache "
+                     "this hits only the one-off computation of the fixed prefix and long new inputs (tool results, "
+                     "history); short questions are not slower. Quality with q8_0 was checked on the GPU; use f16 if "
                      "tool results are long and memory allows",
     "threads": "number of big cores (4 on Snapdragon 870); little cores slow generation down (8 threads: -39%)",
     "sampling": {"temperature": 0, "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0,
@@ -40,8 +42,9 @@ COMMON_RUNTIME = {
     "chat_template": "embedded in the GGUF (tokenizer.chat_template, Jinja)",
     "prompt_cache": "keep the model loaded and the KV state of the fixed prefix (system prompt, tool definitions); "
                     "save it to a file (llama_state_seq_save_file) and restore it after a restart "
-                    "(llama_state_seq_load_file). On a OnePlus 9R the six-tool request goes from 35 s to ~1 s to the "
-                    "first token; saving takes ~0.1 s, restoring ~0.05 s",
+                    "(llama_state_seq_load_file). On a OnePlus 9R, Granite Q4_0 with KV q8_0: the six-tool request "
+                    "takes 40 s to compute once (26 s with f16 KV), then each new question ~0.8 s to the first token; "
+                    "saving the state takes ~0.06 s, restoring ~0.03 s",
 }
 
 

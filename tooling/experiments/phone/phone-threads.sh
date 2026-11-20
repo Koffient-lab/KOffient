@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Do the little cores help? On the 9R both prompt and generation scale linearly over 1-4 big-core threads, so they
-# are compute-bound. Granite q4_k_m, 4/5/6/8 threads with no core mask. Starts after phone-cache.sh.
+# Do the little cores help? On the 9R both prompt and generation grow with 1-4 big-core threads (prompt ~linearly,
+# generation sublinearly). Granite q4_k_m, 4/5/6/8 threads with no core mask. Starts after phone-cache.sh.
 set -u
 export MSYS_NO_PATHCONV=1
 ADB=/c/Android/platform-tools/adb.exe
