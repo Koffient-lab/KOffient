@@ -254,7 +254,8 @@ def cmd_model_package(args) -> int:
     work = _need_work(args)
     out_root = Path(args.out_dir) if args.out_dir else work / "release"
     try:
-        out = package(Path(args.model), args.role, out_root, _results_dir(args), notes=args.note)
+        out = package(Path(args.model), args.role, out_root, _results_dir(args), notes=args.note,
+                      quality_label=args.quality_label)
     except builds.BuildError as exc:
         raise SystemExit(f"error: {exc}")
     print(f"package: {out}")
@@ -343,6 +344,9 @@ def register_model(groups, common) -> None:
     pkg.add_argument("--role", required=True, choices=["primary", "fallback"])
     pkg.add_argument("--note", action="append", help="model-specific note for the SDK side, repeatable")
     pkg.add_argument("--out-dir", help="default: <work-dir>/release")
+    pkg.add_argument("--quality-label", default="cuda",
+                     help="label of the quality records to put in the manifest: one setup only, e.g. 'cuda' (GPU), "
+                          "'' (CPU), 'cuda-kv-q8_0' (default: cuda)")
     pkg.set_defaults(func=cmd_model_package)
 
     tie = model.add_parser("tie-output", help="drop output.weight when it duplicates token_embd.weight")

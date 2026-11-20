@@ -58,24 +58,30 @@ def _fetch_record(records: list[dict], build: dict) -> dict | None:
     return None
 
 
-def _quality(results: Path, sha: str) -> dict:
+def _quality(results: Path, sha: str, label: str) -> dict:
+    """Quality of one file under one label only: a label is a setup (engine, KV cache type...), and mixing them would
+    give a manifest whose numbers come from different setups without saying so."""
     from .quality import record as quality
     from .quality.run import load_answers, score_block, split_answers
     from .quality.tasks import TASKS
 
-    out: dict = {"tasks": {}, "closeness": {}}
-    for (key, name), r in sorted(quality.latest_ok(quality.load(results), "task").items()):
-        if not key.startswith(sha) or name not in TASKS:
+    key = f"{sha}|{label}"
+    out: dict = {"label": label, "tasks": {}, "closeness": {}}
+    for (variant, name), r in sorted(quality.latest_ok(quality.load(results), "task").items()):
+        if variant != key or name not in TASKS:
             continue
         headline, _ = split_answers(TASKS[name], load_answers(results / r["raw_dir"]))
         block = score_block(list(headline.values()))
         out["tasks"][name] = {"value": block["value"], "ci95": block["ci95"], "n": block["n"],
                               "engine": r["engine"].get("backend"), "eval_id": r["eval_id"]}
-    for (key, lang), r in quality.latest_ok(quality.load(results), "closeness").items():
-        if key.startswith(sha) and "kld_mean" in r["metrics"]:
+    for (variant, lang), r in quality.latest_ok(quality.load(results), "closeness").items():
+        if variant == key and "kld_mean" in r["metrics"]:
             out["closeness"][lang] = {"kld_mean": r["metrics"]["kld_mean"],
                                       "same_top_pct": r["metrics"]["same_top_pct"], "base": r["base"]["file"],
                                       "eval_id": r["eval_id"]}
+    engines = {t["engine"] for t in out["tasks"].values()}
+    if len(engines) > 1:
+        raise builds.BuildError(f"quality records under label '{label}' come from several engines: {sorted(engines)}")
     return out
 
 
@@ -99,6 +105,8 @@ def _speed(results: Path, sha: str) -> list[dict]:
             "run_id": r["run_id"], "label": r.get("label"), "device": r["device"].get("kind"),
             "speed_is_phone_grade": r["device"].get("speed_is_phone_grade"), "build": r["engine"]["build_id"],
             "load_mode": r["params"].get("load_mode"), "n_ctx": r["params"].get("n_ctx"),
+            "kv_type": r["params"].get("kv_type") or "f16", "ubatch": r["params"].get("ubatch"),
+            "flash_attn": r["params"].get("flash_attn"),
             "prefill_tps": {str(p["n_prompt"]): p["tps"]["median"] for p in m.get("prefill") or []},
             "decode_tps": (m.get("decode") or [{}])[0].get("tps", {}).get("median"),
             "ttft_ms_warm": (m.get("ttft_ms") or {}).get("warm", {}).get("median"),
@@ -107,7 +115,21 @@ def _speed(results: Path, sha: str) -> list[dict]:
     return out
 
 
-def package(model_path: Path, role: str, out_root: Path, results: Path, *, notes: list[str] | None = None) -> Path:
+def _memory(speed: list[dict]) -> dict:
+    """Peak memory of the shipped setup: runs without mmap at the runtime's n_ctx and KV type. Peaks of other setups
+    (another context, f16 KV) would not describe what the SDK will see."""
+    shipped = [s for s in speed if s["load_mode"] == "none" and s["peak_rss_mb"]
+               and s["n_ctx"] == COMMON_RUNTIME["n_ctx"] and s["kv_type"] == COMMON_RUNTIME["kv_cache_type"]]
+    if not shipped:
+        return {"min_ram_mb_measured": None, "min_ram_note": "no run in the shipped setup "
+                f"(n_ctx {COMMON_RUNTIME['n_ctx']}, KV {COMMON_RUNTIME['kv_cache_type']}, no mmap)"}
+    top = max(shipped, key=lambda s: s["peak_rss_mb"])
+    return {"min_ram_mb_measured": top["peak_rss_mb"], "min_ram_mb_measured_at_n_ctx": top["n_ctx"],
+            "min_ram_mb_measured_kv_type": top["kv_type"], "min_ram_mb_measured_run": top["run_id"]}
+
+
+def package(model_path: Path, role: str, out_root: Path, results: Path, *, notes: list[str] | None = None,
+            quality_label: str = "cuda") -> Path:
     records = builds.load(results)
     sha = sha256_file(model_path)
     build = builds.find_by_sha(records, sha)
@@ -139,10 +161,6 @@ def package(model_path: Path, role: str, out_root: Path, results: Path, *, notes
             shutil.copy2(text, out / "LICENSE")
         licence_file = "LICENSE (standard Apache-2.0 text; the source repository states the licence in its card)"
     speed = _speed(results, sha)
-    measured = [s for s in speed if s["load_mode"] == "none" and s["peak_rss_mb"]]
-    peak = [s["peak_rss_mb"] for s in measured]
-    # The KV cache grows with n_ctx, so the peak holds only for the context it was measured at.
-    peak_ctx = max((s["n_ctx"] for s in measured if s["n_ctx"]), default=None)
     manifest = {
         "manifest_version": MANIFEST_VERSION,
         "id": package_id,
@@ -156,10 +174,8 @@ def package(model_path: Path, role: str, out_root: Path, results: Path, *, notes
         "file": {"name": model_path.name, "bytes": model_path.stat().st_size, "sha256": sha, "format": "gguf",
                  "recipe": build["recipe"], "bits_per_param": passport.get("bits_per_param"),
                  "build_id": build["build_id"]},
-        "runtime": {**COMMON_RUNTIME,
-                    "min_ram_mb_measured": max(peak) if peak else None,
-                    "min_ram_mb_measured_at_n_ctx": peak_ctx},
-        "measured": {"quality": _quality(results, sha), "speed": speed},
+        "runtime": {**COMMON_RUNTIME, **_memory(speed)},
+        "measured": {"quality": _quality(results, sha, quality_label), "speed": speed},
         "notes": notes or [],
     }
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8",

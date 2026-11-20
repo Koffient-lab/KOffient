@@ -36,18 +36,45 @@ def test_package_writes_manifest_and_licence(tmp_path):
     builds.append(build("q", "quantize", recipe="q4_k_m", input_={"build_id": "f"},
                         output={"file": str(model_file), "sha256": sha, "file_bytes": 10,
                                 "passport": {"name": "M", "params": 1, "bits_per_param": 4.5}}), results)
-    run = {"run_id": "r", "status": "ok", "label": None, "model": {"sha256": sha}, "device": {"kind": "emulator"},
-           "engine": {"build_id": "x86"}, "params": {"load_mode": "none", "n_ctx": 2048},
-           "metrics": {"peak_rss_mb": 1258.0}}
-    bad = {**run, "run_id": "bad", "metrics": {"peak_rss_mb": 9999.0}}
-    (results / "runs.jsonl").write_text(json.dumps(run) + "\n" + json.dumps(bad) + "\n", encoding="utf-8")
+    def run(run_id, n_ctx, kv, peak):
+        return {"run_id": run_id, "status": "ok", "label": None, "model": {"sha256": sha},
+                "device": {"kind": "emulator"}, "engine": {"build_id": "x86"},
+                "params": {"load_mode": "none", "n_ctx": n_ctx, "kv_type": kv}, "metrics": {"peak_rss_mb": peak}}
+
+    rows = [run("small-ctx", 2048, None, 1258.0),      # another context: not the shipped setup
+            run("f16", 4096, None, 1593.0),            # f16 KV: not the shipped setup
+            run("shipped", 4096, "q8_0", 1292.0),
+            run("bad", 4096, "q8_0", 9999.0)]          # marked invalid below
+    (results / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     (results / "invalid.jsonl").write_text(json.dumps({"run_id": "bad", "reason": "overlapped"}) + "\n",
                                            encoding="utf-8")
     out = package.package(model_file, "primary", tmp_path / "release", results, notes=["note"])
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["file"]["sha256"] == sha and manifest["role"] == "primary" and manifest["notes"] == ["note"]
-    assert manifest["runtime"]["min_ram_mb_measured"] == 1258.0
-    assert manifest["runtime"]["min_ram_mb_measured_at_n_ctx"] == 2048
+    assert manifest["runtime"]["min_ram_mb_measured"] == 1292.0
+    assert manifest["runtime"]["min_ram_mb_measured_at_n_ctx"] == 4096
+    assert manifest["runtime"]["min_ram_mb_measured_kv_type"] == "q8_0"
+    assert {s["run_id"] for s in manifest["measured"]["speed"]} == {"small-ctx", "f16", "shipped"}
+    assert manifest["measured"]["quality"]["label"] == "cuda"
     assert manifest["runtime"]["load_mode"] == "none" and manifest["runtime"]["sampling"]["repeat_penalty"] == 1.0
     assert (out / "LICENSE").read_text(encoding="utf-8").lstrip().startswith("Apache License")
     assert (out / model_file.name).read_bytes() == b"gguf bytes"
+
+
+def test_quality_takes_one_label_only(monkeypatch, tmp_path):
+    from koffient_tooling.quality import record as quality
+    from koffient_tooling.quality import run as qrun
+
+    def rec(label, value, backend="cuda"):
+        return {"raw_dir": f"raw/{label or 'cpu'}", "engine": {"backend": backend}, "eval_id": f"e-{label}",
+                "value": value}
+
+    latest = {("s|cuda", "jsonschema"): rec("cuda", 0.9), ("s|cuda-kv-q8_0", "jsonschema"): rec("cuda-kv-q8_0", 0.1),
+              ("other|cuda", "jsonschema"): rec("cuda", 0.5)}
+    monkeypatch.setattr(quality, "load", lambda results: [])
+    monkeypatch.setattr(quality, "latest_ok", lambda recs, kind: latest if kind == "task" else {})
+    monkeypatch.setattr(qrun, "load_answers", lambda path: {"x": {"score": 1.0 if "kv" not in str(path) else 0.0}})
+    out = package._quality(tmp_path, "s", "cuda")
+    assert out["label"] == "cuda" and out["tasks"]["jsonschema"]["eval_id"] == "e-cuda"
+    assert package._quality(tmp_path, "s", "cuda-kv-q8_0")["tasks"]["jsonschema"]["eval_id"] == "e-cuda-kv-q8_0"
+    assert package._quality(tmp_path, "s", "")["tasks"] == {}
