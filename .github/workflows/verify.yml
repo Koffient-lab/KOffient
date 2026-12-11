@@ -1,0 +1,113 @@
+name: Verify SDK and preparation
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_VERSION: 1.100.1
+  PYTHON_VERSION: 3.11.9
+
+jobs:
+  rust-python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install pinned Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt --component clippy
+          rustup default "$RUST_VERSION"
+      - name: Rust format, tests and warnings
+        working-directory: native
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked --workspace --all-targets
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+          cargo build --locked --release -p koffient-cli
+      - name: Install Python test dependencies
+        run: python -m pip install -e 'tooling[dev,quality]' -r native/tests/requirements-onnx.txt ruff==0.17.7
+      - name: Python syntax and correctness lint
+        run: ruff check --select E9,F63,F7,F82 tooling native/tooling native/tests
+      - name: Python suite and real Rust GGUF packaging integration
+        env:
+          KOFF_BIN: ${{ github.workspace }}/native/target/release/koff
+        run: python -m pytest tooling/tests -q --junitxml=python-results.xml
+      - name: ONNX original and optimized layout inference parity
+        run: python native/tests/test_topology_integration.py --koff-bin "$GITHUB_WORKSPACE/native/target/release/koff"
+      - name: Upload Python test report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: python-test-report
+          path: python-results.xml
+          if-no-files-found: warn
+          retention-days: 14
+
+  android-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check out pinned CPU backend (llama.cpp b12199)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 372dc5ca157276beb6c67b2e92477e8d662e964a
+          path: .ci/llama.cpp
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install Rust Android target
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target aarch64-linux-android
+          rustup default "$RUST_VERSION"
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - name: Install pinned Android build tools
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865' 'cmake;3.31.6'
+      - name: CPU native policy tests
+        run: |
+          cmake -S apps/lab-android/app/src/test/cpp -B "$RUNNER_TEMP/policy-tests" -DLLAMA_DIR="$GITHUB_WORKSPACE/.ci/llama.cpp"
+          cmake --build "$RUNNER_TEMP/policy-tests" --parallel 2
+          ctest --test-dir "$RUNNER_TEMP/policy-tests" --output-on-failure
+      - name: KMP and app tests, release AAR/APK, Android lint
+        working-directory: apps/lab-android
+        run: |
+          bash ./gradlew --no-daemon --stacktrace \
+            :sdk:testReleaseUnitTest :app:testReleaseUnitTest \
+            :sdk:assembleRelease :app:assembleRelease :sdk:lintRelease :app:lintRelease \
+            -Pllama.dir="$GITHUB_WORKSPACE/.ci/llama.cpp" \
+            -Pkoffient.buildRoot="$RUNNER_TEMP/koffient-build"
+      - name: Upload Android reports and reviewable binaries
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-sdk-validation
+          path: |
+            ${{ runner.temp }}/koffient-build/*/reports/
+            ${{ runner.temp }}/koffient-build/*/test-results/
+            ${{ runner.temp }}/koffient-build/sdk/outputs/aar/*-release.aar
+            ${{ runner.temp }}/koffient-build/app/outputs/apk/release/*.apk
+          if-no-files-found: warn
+          retention-days: 14

@@ -60,6 +60,8 @@ def cmd_run(args) -> int:
         ubatch=args.ubatch,
         load_mode=args.load_mode,
         kv_type=args.kv_cache_type,
+        kv_type_v=args.kv_cache_type_v,
+        cpu_mask=args.cpu_mask,
     )
 
     try:
@@ -398,6 +400,9 @@ def main(argv: list[str] | None = None) -> int:
                      help="model loading; 'none' avoids keeping both the mapped file and repacked copies (default: auto)")
     run.add_argument("--kv-cache-type", choices=["f16", "q8_0", "q4_0"],
                      help="KV cache data type for K and V (default: llama.cpp's f16)")
+    run.add_argument("--kv-cache-type-v", choices=["f16", "q8_0", "q4_0"],
+                     help="KV cache data type for V only, overriding --kv-cache-type for V")
+    run.add_argument("--cpu-mask", help="pin the runs to these CPUs with taskset, hex mask (e.g. 70 for cpu4-6)")
     run.add_argument("--label", help="tag for a non-default setup, e.g. fa-off")
     run.add_argument("--prompt-file", choices=["ttft_en.txt", "ttft_tools_en.txt"],
                      help="prompt for the time-to-first-token runs: a short text (default) or a request with "

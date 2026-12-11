@@ -11,3 +11,19 @@ memory safe) и взаимодействия с системными backend, а
 
 Главная задача фреймворка - решить отсутствие единого SDK для KMP (и в целом - мобильных) разработчиков в области
 локального запуска моделей глубокого и машинного обучения.
+
+## Проверяемая Android-интеграция
+
+Текущий MVP соединяет Compose-приложение, Kotlin Multiplatform API, JNI, Rust Core и
+CPU backend llama.cpp. Выбранная модель — Granite 4.0 1B в GGUF внутри бинарного
+контейнера KOFF 0.3. Поддерживаемая демонстрационная платформа — Android ARM64;
+iOS и универсальная поддержка других моделей не заявляются.
+
+- [Сборка и запуск Android Lab](apps/lab-android/README.md), [публичный KMP API](apps/lab-android/sdk/README.md).
+- [Подготовка исходных весов и упаковка](docs/preparation-to-koff.md), [спецификация KOFF](docs/koff-format.md), [Rust Core](native/crates/koffient-core/README.md).
+- [Матрица приёмки по ТЗ](docs/READINESS-MATRIX-2026-12-11.md), [проверки на телефоне](docs/PHONE-QA-2026-12-11.md), [контроль качества](docs/QUALITY-ACCEPTANCE-2026-12-11.md).
+- [Текущий журнал работ](docs/WORKLOG-2026-12-11.md), [CI workflow](.github/workflows/verify.yml).
+
+Матрица отделяет подтверждённые результаты от оставшихся проверок. Веса, APK и
+сырые телефонные данные не включены в Git; пути и контрольные суммы артефактов
+зафиксированы в отчётах.

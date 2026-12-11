@@ -17,6 +17,7 @@ go to `C:\koffient-work\results\` (runs.jsonl, quality.jsonl, logs/, raw/).
 | `burn-test.sh` | Core clocks under 1 and 4 busy threads (the ~73% clock ceiling) |
 | `phone-emb4.sh` | Granite Q4_0 with the token table in Q6_K / Q4_0 / Q4_K: speed and memory |
 | `phone-final.sh` | The chosen configuration (KV q8_0, n_ctx 4096, six-tool request) and its prompt cache |
+| `phone-final2.sh` | Repeat of the chosen configuration, 3 interleaved rounds, with core clocks, thermal status and battery temperature before and after every run |
 | `render_prompts.py` | Renders the six-tool request with a model's own chat template through `llama-server` |
 | `tools_q1.txt`, `tools_q2.txt` | The six-tool prompt and the same prefix with another question |
 | `summarize_opt.py` | Summary of the `phone-opt.sh` output |
@@ -36,3 +37,4 @@ Known issues, found in review (left as run):
 | Script | What it measures |
 |---|---|
 | `granite-emb4-cpu.sh`, `granite-emb4-cpu2.sh` | Granite Q4_0 candidate against the same recipe with a 4-bit token table, fast set on the CPU, task by task in turn, for a pairwise comparison |
+| `granite-kvq8-cpu.sh` | The shipped Granite file with KV cache q8_0 on the CPU (tool calls, JSON), compared pairwise with the same tasks at f16 |

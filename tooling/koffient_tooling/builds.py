@@ -328,8 +328,8 @@ def imatrix(input_path: Path, calibration: list[Path], results: Path, *, engine_
                           "imatrix", parent["source"] if parent else None)
     raw = results / record["raw_dir"]
     try:
-        if parent is None or parent["kind"] != "convert":
-            raise BuildError(f"{input_path} was not made by `model convert`")
+        if parent is None or parent["kind"] not in ("convert", "transform"):
+            raise BuildError(f"{input_path} was not made by `model convert` (or `model tie-output` from it)")
         raw.mkdir(parents=True, exist_ok=True)
         text = raw / "calibration.txt"  # the exact text used, kept next to the record
         text.write_text("\n\n".join(p.read_text(encoding="utf-8") for p in calibration), encoding="utf-8",

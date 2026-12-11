@@ -1,0 +1,11 @@
+.gradle/
+build/
+app/build/
+app/.cxx/
+local.properties
+.idea/
+*.iml
+.kotlin/
+.impeccable/
+__pycache__/
+*.py[cod]

@@ -15,7 +15,7 @@ from .run import (MIN_HEADROOM, changed_answers, load_answers, run_task, score_b
                   split_answers)
 from .scorers import ScoringError, make_scorer
 from .server import CHAT_TEMPLATE_KWARGS, SAMPLING, ServerError, ServerPool, describe_host_engine
-from .tasks import TASKS, Dirs, subset_sha256
+from .tasks import TASKS, TOOL_DESCRIPTIONS, Dirs, shorten_tool_descriptions, subset_sha256
 
 DEFAULT_ENGINE = "llama-b12199-cpu-x64"
 CORPORA = {
@@ -82,13 +82,22 @@ def cmd_run(args) -> int:
         engine = describe_host_engine(engine_dir)
     except ServerError as exc:
         raise SystemExit(f"error: {exc}")
-    if args.kv_cache_type and not args.label:
+    if (args.kv_cache_type or args.kv_cache_type_v or args.flash_attn) and not args.label:
         # Results are keyed by file and label: without a label these answers would replace the default ones.
-        raise SystemExit("error: --kv-cache-type changes the setup; give it a --label, e.g. cuda-kv-q8_0")
+        raise SystemExit("error: --kv-cache-type/--kv-cache-type-v/--flash-attn change the setup; "
+                         "give it a --label, e.g. cuda-kv-q8_0")
+    if args.tool_descriptions != "full" and not args.label:
+        raise SystemExit("error: --tool-descriptions changes the prompts; give it a --label, e.g. cuda-tools-no-params")
     model_path, model = _model(args)
     params = {**SAMPLING, "ctx": args.ctx, "servers": args.servers,
               "threads_per_server": args.threads, "limit": args.limit, "gpu_layers": args.gpu_layers,
               "kv_cache_type": args.kv_cache_type, "chat_template_kwargs": CHAT_TEMPLATE_KWARGS}
+    if args.kv_cache_type_v:
+        params["kv_cache_type_v"] = args.kv_cache_type_v
+    if args.flash_attn:
+        params["flash_attn"] = args.flash_attn
+    if args.tool_descriptions != "full":
+        params["tool_descriptions"] = args.tool_descriptions
 
     session = datetime.now(timezone.utc)
     log_dir = results / "raw" / "quality" / _eval_id(session, model, "servers")
@@ -96,7 +105,8 @@ def cmd_run(args) -> int:
     try:
         server = ServerPool(engine_dir, model_path, log_dir, servers=args.servers, ctx=args.ctx,
                             threads=args.threads, gpu_layers=args.gpu_layers,
-                            kv_type=args.kv_cache_type).__enter__()
+                            kv_type=args.kv_cache_type, kv_type_v=args.kv_cache_type_v,
+                            flash_attn=args.flash_attn).__enter__()
         params["server_command"] = server.command_line()
     except ServerError as exc:
         raise SystemExit(f"error: {exc}")
@@ -112,10 +122,17 @@ def cmd_run(args) -> int:
                 examples = task.load(dirs)
                 if args.limit:
                     examples = examples[:args.limit]
+                for example in examples:
+                    if example.tools:
+                        example.tools = shorten_tool_descriptions(example.tools, args.tool_descriptions)
                 record["task"]["n"] = len(examples)
                 record["task"]["subset_sha256"] = subset_sha256(examples)
                 scorer = make_scorer(task, dirs, work / "nltk_data")
                 record["metrics"] = run_task(server, task, examples, scorer, results / record["raw_dir"])
+                checker_errors = record["metrics"]["n_checker_errors"]
+                if checker_errors:
+                    raise ScoringError(f"{checker_errors} of {len(examples)} checker calls failed; "
+                                       "raw answers preserved, quality metric invalid")
                 errors = record["metrics"]["n_request_errors"]
                 if errors:
                     # A failed request is scored as a wrong answer; the score would be lower for a reason that has
@@ -345,6 +362,12 @@ def register(groups, common) -> None:
     run.add_argument("--gpu-layers", help="layers to put on the GPU, e.g. 'all' (with a CUDA build in --engine-dir)")
     run.add_argument("--kv-cache-type", choices=["f16", "q8_0", "q4_0"],
                      help="KV cache data type for K and V (default: llama.cpp's f16); needs --label")
+    run.add_argument("--kv-cache-type-v", choices=["f16", "q8_0", "q4_0"],
+                     help="KV cache data type for V only, overriding --kv-cache-type for V; needs --label")
+    run.add_argument("--flash-attn", choices=["on", "off", "auto"],
+                     help="flash attention (default: llama.cpp's auto, on where supported); needs --label")
+    run.add_argument("--tool-descriptions", choices=TOOL_DESCRIPTIONS, default="full",
+                     help="shorten the function docs sent to the model (first-sentence | no-params); needs --label")
     run.set_defaults(func=cmd_run)
 
     close = quality.add_parser("closeness", help="perplexity and KL divergence against the fp16 base")

@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Koffient Lab — макет</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&family=Roboto+Mono:wght@400&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..24,400,0..1,0&display=swap" rel="stylesheet">
+<style>
+/* Material 3 colour roles, static scheme from seed #2E6A5A (Dynamic Color replaces it on the phone). */
+:root {
+  --primary:#2E6A5A; --on-primary:#FFFFFF;
+  --secondary-container:#CDE8DD; --on-secondary-container:#082019;
+  --surface:#F5FBF7; --sc-low:#EFF5F1; --sc-high:#E3EAE6;
+  --on-surface:#171D1B; --on-surface-variant:#3F4945; --outline:#6F7975; --outline-variant:#BFC9C4;
+  --scrim:rgba(23,29,27,.32); --page:#E4E8E6; --page-ink:#1E2422; --page-ink-2:#4A5450;
+}
+:root[data-theme="dark"] {
+  --primary:#96D1BF; --on-primary:#00382D;
+  --secondary-container:#344C44; --on-secondary-container:#CDE8DD;
+  --surface:#0F1513; --sc-low:#171D1B; --sc-high:#252B29;
+  --on-surface:#DEE4E0; --on-surface-variant:#BFC9C4; --outline:#89938F; --outline-variant:#3F4945;
+  --scrim:rgba(0,0,0,.5); --page:#141917; --page-ink:#DEE4E0; --page-ink-2:#A3ADA9;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --primary:#96D1BF; --on-primary:#00382D;
+    --secondary-container:#344C44; --on-secondary-container:#CDE8DD;
+    --surface:#0F1513; --sc-low:#171D1B; --sc-high:#252B29;
+    --on-surface:#DEE4E0; --on-surface-variant:#BFC9C4; --outline:#89938F; --outline-variant:#3F4945;
+    --scrim:rgba(0,0,0,.5); --page:#141917; --page-ink:#DEE4E0; --page-ink-2:#A3ADA9;
+  }
+}
+* { box-sizing:border-box; margin:0; }
+body { background:var(--page); color:var(--page-ink); font:400 16px/1.5 Roboto, system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+.ms { font-family:'Material Symbols Outlined'; font-weight:400; font-style:normal; font-size:24px; line-height:1; display:inline-block;
+      white-space:nowrap; font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24; user-select:none; }
+
+.page { max-width:1240px; margin:0 auto; padding:40px 16px 64px; }
+.page-head { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:16px 32px; margin-bottom:36px; }
+.page-head h1 { font-size:28px; font-weight:500; letter-spacing:-.01em; }
+.page-head p { color:var(--page-ink-2); max-width:60ch; margin-top:6px; font-size:15px; }
+.theme-switch { display:inline-flex; border:1px solid var(--outline); border-radius:20px; overflow:hidden; height:40px; }
+.theme-switch button { all:unset; cursor:pointer; padding:0 16px; display:inline-flex; align-items:center; font:500 14px Roboto; color:var(--page-ink); }
+.theme-switch button + button { border-left:1px solid var(--outline); }
+.theme-switch button[aria-pressed="true"] { background:var(--secondary-container); color:var(--on-secondary-container); }
+.theme-switch button:focus-visible { outline:2px solid var(--primary); outline-offset:-3px; }
+.screens { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap:40px 32px; justify-items:center; }
+figure { width:min(360px, 100%); }
+figcaption { margin-top:14px; font-size:14px; color:var(--page-ink-2); padding:0 4px; }
+figcaption b { display:block; color:var(--page-ink); font-weight:500; font-size:15px; margin-bottom:2px; }
+
+.phone { position:relative; width:100%; aspect-ratio:360/780; border-radius:36px; overflow:hidden; background:var(--surface); color:var(--on-surface);
+         box-shadow:0 0 0 8px #1b1f1e, 0 24px 48px -16px rgba(10,20,16,.45); display:flex; flex-direction:column; }
+.status { height:32px; flex:none; display:flex; align-items:center; padding:0 24px; font:500 13px Roboto; }
+.gesture { height:20px; flex:none; display:grid; place-items:center; }
+.gesture i { width:108px; height:4px; border-radius:2px; background:var(--on-surface); opacity:.4; }
+
+.appbar { height:64px; flex:none; display:flex; align-items:center; padding:0 4px 0 16px; }
+.appbar .title { flex:1; min-width:0; display:flex; align-items:center; gap:2px; font:500 18px/24px Roboto; }
+.appbar .title small { font:400 13px Roboto; color:var(--on-surface-variant); margin-left:8px; }
+.icon-btn { width:48px; height:48px; border-radius:24px; display:grid; place-items:center; color:var(--on-surface-variant); }
+
+.chat { flex:1; min-height:0; overflow:hidden; padding:8px 16px; display:flex; flex-direction:column; gap:24px; }
+.u { align-self:flex-end; max-width:82%; background:var(--sc-high); border-radius:20px 20px 4px 20px; padding:10px 16px; font-size:15px; line-height:22px; }
+.a { font-size:15px; line-height:23px; display:flex; flex-direction:column; gap:8px; }
+.cost { font:400 12px/16px 'Roboto Mono', monospace; color:var(--on-surface-variant); font-feature-settings:'tnum'; }
+
+.tool { border:1px solid var(--outline-variant); border-radius:16px; padding:12px 14px 6px; }
+.tool .fn { display:flex; align-items:center; gap:8px; font:500 14px/20px 'Roboto Mono', monospace; }
+.tool .fn .ms { font-size:20px; color:var(--primary); }
+.tool .args { margin:6px 0 0 28px; font:400 13px/20px 'Roboto Mono', monospace; color:var(--on-surface-variant); }
+.tool .row { display:flex; align-items:center; justify-content:space-between; margin:2px -6px 0 28px; }
+.tool .row span { font-size:12px; color:var(--on-surface-variant); }
+.btn { display:inline-flex; align-items:center; height:40px; padding:0 12px; border-radius:20px; font:500 14px/20px Roboto; color:var(--primary); background:none; border:0; }
+.btn.filled { background:var(--primary); color:var(--on-primary); padding:0 24px; }
+
+.composer { flex:none; padding:8px 12px 10px; }
+.field { display:flex; align-items:center; height:56px; padding:0 4px 0 20px; border-radius:28px; background:var(--sc-high); }
+.field .ph { flex:1; color:var(--on-surface-variant); }
+.send { width:48px; height:48px; border-radius:24px; display:grid; place-items:center; background:var(--primary); color:var(--on-primary); }
+
+.reading { display:flex; flex-direction:column; gap:8px; }
+.reading .row { display:flex; justify-content:space-between; font:400 13px/18px Roboto; color:var(--on-surface-variant); }
+.lp { height:4px; border-radius:2px; background:var(--secondary-container); overflow:hidden; }
+.lp i { display:block; height:100%; width:46%; background:var(--primary); border-radius:2px; }
+
+.dim { position:absolute; inset:0; background:var(--scrim); }
+.sheet { position:absolute; left:0; right:0; bottom:0; background:var(--sc-low); border-radius:28px 28px 0 0; padding-bottom:20px; }
+.handle { height:36px; display:grid; place-items:center; }
+.handle i { width:32px; height:4px; border-radius:2px; background:var(--on-surface-variant); opacity:.4; }
+.sheet-body { padding:0 24px; display:flex; flex-direction:column; gap:20px; }
+.lbl { font:500 14px/20px Roboto; color:var(--on-surface-variant); margin-bottom:8px; }
+.model { display:flex; align-items:center; gap:14px; padding:8px 0; }
+.radio { width:20px; height:20px; border-radius:10px; border:2px solid var(--on-surface-variant); flex:none; position:relative; }
+.radio.on { border-color:var(--primary); }
+.radio.on::after { content:''; position:absolute; inset:3px; border-radius:50%; background:var(--primary); }
+.model small { display:block; font-size:13px; color:var(--on-surface-variant); }
+.seg { display:flex; height:40px; border:1px solid var(--outline); border-radius:20px; overflow:hidden; }
+.seg > span { flex:1; display:flex; align-items:center; justify-content:center; font:500 14px/20px Roboto; }
+.seg > span + span { border-left:1px solid var(--outline); }
+.seg > span.on { background:var(--secondary-container); color:var(--on-secondary-container); }
+.li { display:flex; align-items:center; justify-content:space-between; min-height:48px; }
+.li .ms { color:var(--on-surface-variant); }
+.sheet .foot { display:flex; justify-content:flex-end; padding:16px 24px 0; }
+</style>
+</head>
+<body>
+<!--
+THESIS: стандартный чат Material 3; у ответа одна строка цены, всё остальное — в настройках.
+OWN-WORLD: роли цвета Material 3 от seed #2E6A5A (на телефоне — Dynamic Color), Roboto, Roboto Mono только для цифр и аргументов функций.
+STORY: тестер задаёт вопрос, видит ответ или вызов функции и под ним — время до первого токена и скорость.
+FIRST VIEWPORT: верхняя панель с моделью и одной кнопкой настроек, лента, поле ввода.
+FORM: canon (стандарт категории), планка — приложение Claude для Android; упрощено по замечанию «избыточный»; seed key 7ec9888d.
+FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, and DESIGN.md
+-->
+<main class="page">
+  <header class="page-head">
+    <div>
+      <h1>Koffient Lab — макет</h1>
+      <p>Чат с моделью на телефоне и одна строка цены под ответом. Цифры — из замеров на OnePlus 9R.</p>
+    </div>
+    <div class="theme-switch" role="group" aria-label="Тема">
+      <button type="button" data-set="light">Светлая</button>
+      <button type="button" data-set="dark">Тёмная</button>
+    </div>
+  </header>
+
+  <section class="screens">
+    <figure>
+      <div class="phone">
+        <div class="status">20:41</div>
+        <div class="appbar">
+          <div class="title">Granite-4.0-1B<small>Q4_0</small></div>
+          <span class="icon-btn" aria-label="Настройки"><span class="ms">tune</span></span>
+        </div>
+        <div class="chat">
+          <div class="u">Какая погода завтра в Берлине?</div>
+          <div class="a">
+            <div class="tool">
+              <div class="fn"><span class="ms">function</span>get_weather</div>
+              <div class="args">city: "Berlin", date: "2026-11-23"</div>
+              <div class="row"><span>не выполнено</span><button class="btn">Ответить за функцию</button></div>
+            </div>
+            <div class="cost">0,84 с · 22,1 ток/с</div>
+          </div>
+          <div class="u">Что ты умеешь?</div>
+          <div class="a">
+            <p>Могу создать событие в календаре, отправить сообщение, найти заметки, узнать погоду, поставить будильник и перевести валюту.</p>
+            <div class="cost">0,81 с · 22,3 ток/с</div>
+          </div>
+        </div>
+        <div class="composer"><div class="field"><span class="ph">Сообщение</span><span class="send"><span class="ms">arrow_upward</span></span></div></div>
+        <div class="gesture"><i></i></div>
+      </div>
+      <figcaption><b>Чат</b>Вызов функции — карточка, приложение его не выполняет. Под ответом: время до первого токена и скорость.</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="status">20:39</div>
+        <div class="appbar">
+          <div class="title">Granite-4.0-1B<small>Q4_0</small></div>
+          <span class="icon-btn"><span class="ms">tune</span></span>
+        </div>
+        <div class="chat">
+          <div class="u">Какая погода завтра в Берлине?</div>
+          <div class="a">
+            <div class="reading" role="status">
+              <div class="row"><span>Читаю промпт · 602 из 1300</span><span>≈ 22 с</span></div>
+              <div class="lp" role="progressbar" aria-valuenow="46" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+              <div class="row"><span>Только в первый раз, дальше — меньше секунды</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="composer"><div class="field"><span class="ph">Сообщение</span><span class="send"><span class="ms">stop</span></span></div></div>
+        <div class="gesture"><i></i></div>
+      </div>
+      <figcaption><b>Первый запрос</b>Пока считается кэш промпта — полоса прогресса вместо крутилки. Кнопка отправки становится «стоп».</figcaption>
+    </figure>
+
+    <figure>
+      <div class="phone">
+        <div class="status">20:44</div>
+        <div class="appbar">
+          <div class="title">Granite-4.0-1B<small>Q4_0</small></div>
+          <span class="icon-btn"><span class="ms">tune</span></span>
+        </div>
+        <div class="chat"><div class="u">Что ты умеешь?</div></div>
+        <div class="dim"></div>
+        <div class="sheet" role="dialog" aria-label="Настройки">
+          <div class="handle"><i></i></div>
+          <div class="sheet-body">
+            <div>
+              <div class="lbl">Модель</div>
+              <div class="model"><span class="radio on"></span><div>Granite-4.0-1B<small>922 МБ</small></div></div>
+              <div class="model"><span class="radio"></span><div>Qwen3-0.6B<small>397 МБ</small></div></div>
+            </div>
+            <div>
+              <div class="lbl">Кэш внимания</div>
+              <div class="seg"><span>f16</span><span class="on">q8_0</span></div>
+            </div>
+            <div>
+              <div class="lbl">Контекст</div>
+              <div class="seg"><span>2048</span><span class="on">4096</span><span>8192</span></div>
+            </div>
+            <div class="li">Системный промпт и функции<span class="ms">chevron_right</span></div>
+          </div>
+          <div class="foot"><button class="btn filled">Применить</button></div>
+        </div>
+      </div>
+      <figcaption><b>Настройки</b>Модель, кэш внимания, контекст, промпт с функциями. Потоки ставятся сами — по числу больших ядер.</figcaption>
+    </figure>
+  </section>
+</main>
+<script>
+(function () {
+  var root = document.documentElement, KEY = 'kl-theme';
+  function current() { return root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+  function paint() { document.querySelectorAll('[data-set]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.set === current())); }); }
+  try { var saved = localStorage.getItem(KEY); if (saved) root.dataset.theme = saved; } catch (e) {}
+  document.querySelectorAll('[data-set]').forEach(function (b) {
+    b.addEventListener('click', function () { root.dataset.theme = b.dataset.set; try { localStorage.setItem(KEY, b.dataset.set); } catch (e) {} paint(); });
+  });
+  paint();
+})();
+</script>
+</body>
+</html>

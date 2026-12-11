@@ -1,0 +1,4 @@
+# Keep shell entry points executable by Bash on Linux CI, independently of Windows autocrlf.
+apps/lab-android/gradlew text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf

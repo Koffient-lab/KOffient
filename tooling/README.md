@@ -76,7 +76,10 @@ python -m koffient_tooling bench show --work-dir <рабочая папка>
 
 Необязательные флаги движка, они же записываются в прогон: `--flash-attn on|off|auto`, `--ubatch N`,
 `--load-mode none` (без отображения файла в память — экономит до трети памяти), `--label <метка>`,
-`--prompt-file ttft_tools_en.txt` (время до первого токена на запросе с шестью функциями, 1252 токена).
+`--prompt-file ttft_tools_en.txt` (время до первого токена на запросе с шестью функциями, 1252 токена),
+`--kv-cache-type q8_0` (K и V) и `--kv-cache-type-v f16` (V отдельно), `--cpu-mask 70` (привязать прогоны к
+ядрам через `taskset`; на OnePlus 9R замеры идут на cpu4–6 — см. ловушки телефона в
+[METHODOLOGY.md](../docs/models/METHODOLOGY.md#4-скорость-и-память)).
 
 `--build` — папка сборки llama.cpp (или её имя внутри `<рабочая папка>/build`) с целями
 `llama-bench` и `llama-completion`. Раннер сам заливает бинарники и модель на устройство
@@ -120,7 +123,10 @@ python -m koffient_tooling quality closeness --work-dir <рабочая папк
 python -m koffient_tooling quality show --work-dir <рабочая папка>
 ```
 
-- `quality run` — быстрый набор: 11 задач, одна запись на задачу.
+- `quality run` — быстрый набор: 11 задач, одна запись на задачу. Настройки движка, отличные от
+  умолчаний, требуют `--label`: `--kv-cache-type`, `--kv-cache-type-v`, `--flash-attn on|off|auto`.
+  `--tool-descriptions first-sentence|no-params` сокращает описания функций в задачах вызова функций
+  (сколько стоят короткие описания); проверка ответов — по исходным описаниям.
 - `quality closeness` — близость к fp16: perplexity, KL-расхождение и доля совпадений первого токена
   на фиксированном английском и русском тексте (`llama-perplexity`). Логиты fp16 сохраняются один раз
   в `results/kld/`, около 3 ГБ на язык.

@@ -40,6 +40,8 @@ def summarize(task: Task, rows: list[dict], wall_s: float) -> dict:
         "n": len(rows),
         "n_request_errors": sum(1 for row in rows if row["error"]),
         "n_unparsed": sum(1 for row in rows if row.get("unparsed")),
+        "n_checker_errors": sum(str((row.get("detail") or {}).get("error", "")).startswith("checker_crash:")
+                                for row in rows),
         "n_truncated": sum(1 for row in rows if row["finish_reason"] == "length"),
         "prompt_tokens": sum(row["prompt_tokens"] or 0 for row in rows),
         "completion_tokens": sum(row["completion_tokens"] or 0 for row in rows),

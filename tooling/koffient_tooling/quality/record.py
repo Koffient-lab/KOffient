@@ -41,6 +41,8 @@ def validate(record: dict) -> None:
     if "sha256" not in record["model"]:
         raise ValueError("model block is missing 'sha256'")
     if record["status"] == "ok":
+        if record["metrics"].get("n_checker_errors"):
+            raise ValueError("status is ok but checker errors make the quality metric invalid")
         if record["kind"] == "task" and record["metrics"].get("value") is None:
             raise ValueError("status is ok but the task metric has no value")
         if record["kind"] == "closeness" and record["metrics"].get("ppl") is None:
@@ -99,6 +101,8 @@ def latest_ok(records: list[dict], kind: str) -> dict[tuple[str, str], dict]:
             continue
         if record["metrics"].get("n_request_errors"):
             continue  # written before such runs were marked failed: failed requests counted as wrong answers
+        if record["metrics"].get("n_checker_errors"):
+            continue  # evaluator failures are not model mistakes or valid quality measurements
         if kind == "task" and (record["model"].get("build") and "repeat_penalty" not in record["params"]):
             continue  # our own file decoded with the GGUF's own penalties, before 783c698 (journal P35)
         name = record["task"]["name"] if kind == "task" else record["corpus"]["lang"]

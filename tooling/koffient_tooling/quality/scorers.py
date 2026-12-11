@@ -95,13 +95,34 @@ def score_json_schema(example: Example, answer: dict) -> dict:
 
 # --- instruction following ----------------------------------------------------------------------------------------
 
+def _russian_morphology():
+    """The upstream optional pymorphy2 import leaves morph=None on our Python 3.11 setup."""
+    try:
+        from pymorphy3 import MorphAnalyzer
+
+        return MorphAnalyzer()
+    except Exception as error:  # noqa: BLE001 - a missing checker dependency invalidates evaluation
+        raise ScoringError(f"cannot initialize Russian IFEval morphology: {error}") from error
+
+
 def load_ifeval(lang: str, nltk_data: Path):
     try:
         import nltk
+        from langdetect import DetectorFactory
+
+        DetectorFactory.seed = 0
 
         if str(nltk_data) not in nltk.data.path:
             nltk.data.path.insert(0, str(nltk_data))
         import ifeval
+        if lang == "ru":
+            from ifeval.languages.ru import processor
+
+            processor.morph = _russian_morphology()
+            # Use real Cyrillic input: upstream strips Latin before lemmatization,
+            # so an English-only preflight did not exercise the missing dependency.
+            if processor.RussianProcessor().lemmatize("кошки") != "кошка":
+                raise ScoringError("Russian IFEval morphology preflight failed")
     except Exception as error:  # noqa: BLE001
         raise ScoringError(f"cannot import the IFEval checker: {error}") from error
     registry = ifeval.instruction_registry if lang == "en" else ifeval.ru_instruction_registry
@@ -116,7 +137,7 @@ def score_ifeval(evaluator, input_cls, example: Example, answer: dict) -> dict:
     try:
         strict = evaluator.test_instruction_following_strict(inp, response)
         loose = evaluator.test_instruction_following_loose(inp, response)
-    except Exception as error:  # noqa: BLE001 - checker bugs on odd answers; count as not followed
+    except Exception as error:  # noqa: BLE001 - preserve output, but run/CLI mark checker errors invalid
         return {"score": 0.0, "detail": {"error": f"checker_crash: {type(error).__name__}: {error}"}}
     followed = strict.follow_instruction_list
     return {

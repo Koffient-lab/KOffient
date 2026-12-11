@@ -34,6 +34,8 @@ class BenchParams:
     ubatch: int | None = None  # micro-batch size; None leaves llama.cpp's default (512)
     load_mode: str | None = None  # llama-completion --load-mode (none = no mmap); None leaves the default (auto)
     kv_type: str | None = None  # KV cache type for K and V (f16 | q8_0 | q4_0); None leaves the default (f16)
+    kv_type_v: str | None = None  # KV cache type for V only, overriding kv_type (a quantised V needs flash attention)
+    cpu_mask: str | None = None  # taskset mask in hex, e.g. 70 for cpu4-6; None leaves placement to the scheduler
 
     def engine_flags(self) -> str:
         """Flags understood the same way by llama-bench and llama-completion."""
@@ -45,8 +47,14 @@ class BenchParams:
         if self.load_mode:
             flags += ["-lm", self.load_mode]
         if self.kv_type:
-            flags += ["-ctk", self.kv_type, "-ctv", self.kv_type]
+            flags += ["-ctk", self.kv_type]
+        if self.kv_type_v or self.kv_type:
+            flags += ["-ctv", self.kv_type_v or self.kv_type]
         return " ".join(flags)
+
+    def launcher(self) -> str:
+        """Prefix that pins the process to cpu_mask (taskset execs the program, so time -v still sees it)."""
+        return f"taskset {self.cpu_mask} " if self.cpu_mask else ""
 
     def as_record(self) -> dict:
         return {
@@ -61,6 +69,8 @@ class BenchParams:
             "ubatch": self.ubatch,
             "load_mode": self.load_mode,
             "kv_type": self.kv_type,
+            "kv_type_v": self.kv_type_v,
+            "cpu_mask": self.cpu_mask,
         }
 
 
@@ -161,7 +171,7 @@ def _run_step(device: Device, name: str, command: str, raw_dir: Path, timeout_s:
 def run_llama_bench(device: Device, bin_dir: str, model: str, params: BenchParams, raw_dir: Path) -> dict:
     prompts = ",".join(str(n) for n in params.n_prompt)
     command = (
-        f"{bin_dir}/llama-bench -m {shlex.quote(model)} -t {params.threads} "
+        f"{params.launcher()}{bin_dir}/llama-bench -m {shlex.quote(model)} -t {params.threads} "
         f"-p {prompts} -n {params.n_gen} -r {params.repetitions} -o json {params.engine_flags()}"
     ).rstrip()
     out, err = _run_step(device, "llama-bench", command, raw_dir, params.timeout_s)
@@ -175,7 +185,7 @@ def run_completion(
 ) -> dict:
     """One process start to first token: load the model, evaluate the prompt, sample one token."""
     command = (
-        f"{bin_dir}/llama-completion -m {shlex.quote(model)} -t {params.threads} -c {params.n_ctx} "
+        f"{params.launcher()}{bin_dir}/llama-completion -m {shlex.quote(model)} -t {params.threads} -c {params.n_ctx} "
         f"-n 1 --temp 0 -s 1 -no-cnv --no-display-prompt -f {shlex.quote(prompt)} {params.engine_flags()}"
     ).rstrip()
     _out, err = _run_step(device, name, command, raw_dir, params.timeout_s)

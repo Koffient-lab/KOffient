@@ -10,6 +10,7 @@ import copy
 import csv
 import hashlib
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -131,6 +132,48 @@ def bfcl_tool(function: dict) -> dict:
             "parameters": _to_json_schema(parameters),
         },
     }
+
+
+TOOL_DESCRIPTIONS = ("full", "first-sentence", "no-params")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+
+
+def _first_sentence(text: str) -> str:
+    return _SENTENCE_END.split(text.strip(), maxsplit=1)[0] if text else text
+
+
+def shorten_tool_descriptions(tools: list[dict], mode: str) -> list[dict]:
+    """Shorter tool docs for the prompt, to see what terse descriptions cost (the app's tools: 1246 -> 877 tokens).
+
+    first-sentence: the first sentence of the function's and of every parameter's description;
+    no-params: the first sentence of the function's description, no parameter descriptions at all.
+    Names, types, enums and required lists stay. The checker keeps using the original docs."""
+    if mode == "full":
+        return tools
+
+    def params(node):
+        if isinstance(node, dict):
+            node = {k: params(v) for k, v in node.items()}
+            if isinstance(node.get("description"), str) and "type" in node:
+                if mode == "no-params":
+                    node.pop("description")
+                else:
+                    node["description"] = _first_sentence(node["description"])
+            return node
+        if isinstance(node, list):
+            return [params(v) for v in node]
+        return node
+
+    out = []
+    for tool in tools:
+        tool = copy.deepcopy(tool)
+        function = tool["function"]
+        function["description"] = _first_sentence(function.get("description", ""))
+        if isinstance(function.get("parameters"), dict):
+            function["parameters"] = {**function["parameters"],
+                                      "properties": params(function["parameters"].get("properties", {}))}
+        out.append(tool)
+    return out
 
 
 def _load_bfcl(prefix: str) -> Callable[[Dirs], list[Example]]:

@@ -25,15 +25,22 @@ COMMON_RUNTIME = {
     "engine": "llama.cpp",
     "engine_tag": "b12199",
     "load_mode": "none",  # LLAMA_LOAD_MODE_NONE: with mmap the repacked weights and the file pages are both resident
-    "flash_attn": "on",  # required by the quantised V cache below
+    "flash_attn": "off",  # on a phone CPU flash attention slows generation with a long context (see kv_cache_note)
     "n_ctx": 4096,
-    "kv_cache_type": "q8_0",  # K and V; fast-set quality unchanged on the GPU, -162/-219 MB at n_ctx 4096 on the phone
-    "kv_cache_note": "q8_0 slows reading a prompt on a phone CPU: on a OnePlus 9R the six-tool request without a cache "
-                     "goes 33 -> 46 s for Granite q4_k_m (+38%) and 13 -> 23 s for Qwen3 (+74%). With the prompt cache "
-                     "this hits only the one-off computation of the fixed prefix and long new inputs (tool results, "
-                     "history); short questions are not slower. Quality with q8_0 was checked on the GPU; use f16 if "
-                     "tool results are long and memory allows",
-    "threads": "number of big cores (4 on Snapdragon 870); little cores slow generation down (8 threads: -39%)",
+    "kv_cache_type_k": "q8_0",
+    "kv_cache_type_v": "f16",  # a quantised V cache needs flash attention
+    "kv_cache_note": "OnePlus 9R, 3 threads on cpu4-6, Granite Q4_0: with flash attention on and KV q8_0 (the previous "
+                     "setup) generation runs at 18.5 tok/s on an empty context but 9.6 with the six-tool prompt in "
+                     "the context (~1300 tokens) and 6.8 at 2400; with flash attention off and K q8_0 / V f16 it is "
+                     "17.9 / 13.1 / 10.4, and reading a prompt is 16-36% faster. Quality (CPU: tool calls en/ru, "
+                     "JSON) shows no significant difference from f16 with flash attention or from KV q8_0. The V "
+                     "cache in f16 costs ~40 MB at n_ctx 2048 and ~80 MB at 4096 more than q8_0 (Granite). Qwen3: "
+                     "generation 34.3 / 13.5 -> 31.9 / 21.1 tok/s (empty context / 1300 tokens), prompt +19% / +90%; "
+                     "quality (CPU: tool calls en/ru, JSON) without significant change",
+    "threads": "3, pinned to the big cores outside a single-core prime cluster (cpu4-6 on Snapdragon 870), in a "
+               "persistent thread pool. The firmware isolates the prime core at times (core_ctl), and one thread per "
+               "big core then puts two threads on one core: generation falls to ~0.1 tok/s. Three threads on cpu4-6 "
+               "give 19.6 tok/s on an empty context; little cores slow generation down (8 threads: -39%)",
     "sampling": {"temperature": 0, "repeat_penalty": 1.0, "presence_penalty": 0.0, "frequency_penalty": 0.0,
                  "dry_multiplier": 0.0},
     "sampling_note": "set every sampling parameter explicitly: the GGUF carries the vendor's generation_config "
@@ -108,7 +115,10 @@ def _speed(results: Path, sha: str) -> list[dict]:
             "run_id": r["run_id"], "label": r.get("label"), "device": r["device"].get("kind"),
             "speed_is_phone_grade": r["device"].get("speed_is_phone_grade"), "build": r["engine"]["build_id"],
             "load_mode": r["params"].get("load_mode"), "n_ctx": r["params"].get("n_ctx"),
-            "kv_type": r["params"].get("kv_type") or "f16", "ubatch": r["params"].get("ubatch"),
+            "kv_type": r["params"].get("kv_type") or "f16",
+            "kv_type_v": r["params"].get("kv_type_v") or r["params"].get("kv_type") or "f16",
+            "ubatch": r["params"].get("ubatch"), "threads": r["params"].get("threads"),
+            "cpu_mask": r["params"].get("cpu_mask"),
             "flash_attn": r["params"].get("flash_attn"),
             "prefill_tps": {str(p["n_prompt"]): p["tps"]["median"] for p in m.get("prefill") or []},
             "decode_tps": (m.get("decode") or [{}])[0].get("tps", {}).get("median"),
@@ -119,16 +129,46 @@ def _speed(results: Path, sha: str) -> list[dict]:
 
 
 def _memory(speed: list[dict]) -> dict:
-    """Peak memory of the shipped setup: runs without mmap at the runtime's n_ctx and KV type. Peaks of other setups
-    (another context, f16 KV) would not describe what the SDK will see."""
-    shipped = [s for s in speed if s["load_mode"] == "none" and s["peak_rss_mb"]
-               and s["n_ctx"] == COMMON_RUNTIME["n_ctx"] and s["kv_type"] == COMMON_RUNTIME["kv_cache_type"]]
+    """Peak memory of the shipped setup: runs without mmap at the runtime's n_ctx, KV types and flash attention (it
+    changes the compute buffers). Peaks of other setups would not describe what the SDK will see."""
+    rt = COMMON_RUNTIME
+    setup = f"n_ctx {rt['n_ctx']}, K {rt['kv_cache_type_k']} / V {rt['kv_cache_type_v']}, flash attention "             f"{rt['flash_attn']}, no mmap"
+    shipped = [s for s in speed if s["load_mode"] == "none" and s["peak_rss_mb"] and s["n_ctx"] == rt["n_ctx"]
+               and s["kv_type"] == rt["kv_cache_type_k"] and s["kv_type_v"] == rt["kv_cache_type_v"]
+               and s["flash_attn"] == rt["flash_attn"]]
     if not shipped:
-        return {"min_ram_mb_measured": None, "min_ram_note": "no run in the shipped setup "
-                f"(n_ctx {COMMON_RUNTIME['n_ctx']}, KV {COMMON_RUNTIME['kv_cache_type']}, no mmap)"}
+        return {"min_ram_mb_measured": None, "min_ram_note": f"no run in the shipped setup ({setup})"}
     top = max(shipped, key=lambda s: s["peak_rss_mb"])
-    return {"min_ram_mb_measured": top["peak_rss_mb"], "min_ram_mb_measured_at_n_ctx": top["n_ctx"],
-            "min_ram_mb_measured_kv_type": top["kv_type"], "min_ram_mb_measured_run": top["run_id"]}
+    return {"min_ram_mb_measured": top["peak_rss_mb"], "min_ram_mb_measured_setup": setup,
+            "min_ram_mb_measured_run": top["run_id"]}
+
+
+def _measurement_provenance(build: dict, sha: str, quality: dict, speed: list[dict], memory: dict,
+                            results: Path) -> dict:
+    """Keep exact-file measurements separate from references to a transformed file's parent."""
+    own = {"quality": bool(quality["tasks"] or quality["closeness"]), "speed": bool(speed),
+           "memory": memory.get("min_ram_mb_measured") is not None}
+    provenance = {"subject_payload_sha256": sha, "matching": "exact-payload-sha256",
+                  "own_measurements": own, "own_measurements_absent": not any(own.values()),
+                  "quality_label": quality["label"],
+                  "runtime_notes_scope": "inherited runtime recommendations; explanatory notes are not new payload measurements"}
+    layout = build.get("layout")
+    if layout is not None:
+        parent = layout.get("source_sha256")
+        if not isinstance(parent, str) or len(parent) != 64 or parent != (build.get("input") or {}).get("sha256"):
+            raise builds.BuildError("layout parent SHA must match the transform input SHA")
+        provenance["parent_evidence"] = {
+            "source_payload_sha256": parent, "source_build_id": (build.get("input") or {}).get("build_id"),
+            "transform_build_id": build["build_id"],
+            "layout_report": {"path": build.get("report"), "sha256": build.get("report_sha256")},
+            "backend_parity": build.get("parity"),
+            "build_evidence_directory": build.get("raw_dir"),
+            "quality_records": {"path": str(results / "quality.jsonl"), "filter_payload_sha256": parent,
+                                "filter_label": quality["label"]},
+            "speed_records": {"path": str(results / "runs.jsonl"), "filter_payload_sha256": parent},
+            "usage": "references only; parent quality, latency and RAM are not measurements of this payload",
+        }
+    return provenance
 
 
 def package(model_path: Path, role: str, out_root: Path, results: Path, *, notes: list[str] | None = None,
@@ -164,6 +204,8 @@ def package(model_path: Path, role: str, out_root: Path, results: Path, *, notes
             shutil.copy2(text, out / "LICENSE")
         licence_file = "LICENSE (standard Apache-2.0 text; the source repository states the licence in its card)"
     speed = _speed(results, sha)
+    quality = _quality(results, sha, quality_label)
+    memory = _memory(speed)
     manifest = {
         "manifest_version": MANIFEST_VERSION,
         "id": package_id,
@@ -177,10 +219,13 @@ def package(model_path: Path, role: str, out_root: Path, results: Path, *, notes
         "file": {"name": model_path.name, "bytes": model_path.stat().st_size, "sha256": sha, "format": "gguf",
                  "recipe": build["recipe"], "bits_per_param": passport.get("bits_per_param"),
                  "build_id": build["build_id"]},
-        "runtime": {**COMMON_RUNTIME, **_memory(speed)},
-        "measured": {"quality": _quality(results, sha, quality_label), "speed": speed},
+        "runtime": {**COMMON_RUNTIME, **memory},
+        "measured": {"quality": quality, "speed": speed},
+        "measurement_provenance": _measurement_provenance(build, sha, quality, speed, memory, results),
         "notes": notes or [],
     }
+    if "layout" in build:
+        manifest["file"]["layout"] = build["layout"]
     (out / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8",
                                        newline="\n")
     return out

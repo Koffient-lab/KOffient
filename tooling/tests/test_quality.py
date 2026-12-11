@@ -238,6 +238,39 @@ def test_unparsed_output_is_a_wrong_answer_not_a_broken_run(tmp_path):
     assert rows["down"]["error"].startswith("ServerError")
 
 
+def test_russian_morphology_uses_a_working_cyrillic_analyzer():
+    assert scorers._russian_morphology().normal_forms("кошками") == ["кошка"]
+
+
+def test_missing_morphology_fails_before_evaluation(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "pymorphy3", None)
+    with pytest.raises(scorers.ScoringError, match="Russian IFEval morphology"):
+        scorers._russian_morphology()
+
+
+def test_checker_exception_preserves_raw_answer_but_invalidates_metric(tmp_path):
+    class Pool:
+        size = 1
+
+        def chat(self, *args):
+            return {"content": "Сохранённый ответ", "tool_calls": [], "finish_reason": "stop",
+                    "prompt_tokens": 10, "completion_tokens": 5, "error": None}
+
+    item = tasks.Example(id="x", pair_key="x", messages=[], reference={})
+    metrics = run.run_task(Pool(), tasks.TASKS["ifeval-ru"], [item],
+                           lambda *args: {"score": 0.0, "detail": {"error": "checker_crash: missing morphology"}},
+                           tmp_path)
+    assert metrics["n_checker_errors"] == 1 and metrics["n_request_errors"] == 0
+    assert run.load_answers(tmp_path)["x"]["content"] == "Сохранённый ответ"
+    invalid = make_record(metrics=metrics)
+    with pytest.raises(ValueError, match="checker errors"):
+        rec.validate(invalid)
+    assert rec.latest_ok([invalid], "task") == {}
+    rec.validate({**invalid, "status": "failed", "error": "checker failure; answers preserved"})
+
+
 def test_pool_restarts_a_dead_server_and_asks_again(tmp_path):
     import requests
 
@@ -400,6 +433,42 @@ def test_bench_engine_flags_carry_kv_cache_type():
     assert BenchParams(load_mode="none").engine_flags() == "-lm none"
     assert BenchParams(load_mode="none", kv_type="q8_0").engine_flags() == "-lm none -ctk q8_0 -ctv q8_0"
     assert BenchParams(kv_type="q8_0").as_record()["kv_type"] == "q8_0"
+
+
+def test_server_split_kv_types_and_flash_attn():
+    from koffient_tooling.quality import server as srv
+
+    d = srv.LlamaServer(Path("."), Path("m.gguf"), Path("log.txt"), kv_type="q8_0", kv_type_v="f16", flash_attn="off")
+    assert d.command[-6:] == ["-ctk", "q8_0", "-ctv", "f16", "-fa", "off"]
+    v_only = srv.LlamaServer(Path("."), Path("m.gguf"), Path("log.txt"), kv_type_v="q8_0")
+    assert "-ctk" not in v_only.command and v_only.command[-2:] == ["-ctv", "q8_0"]
+
+
+def test_bench_split_kv_types_and_cpu_mask():
+    from koffient_tooling.bench import BenchParams
+
+    p = BenchParams(kv_type="q8_0", kv_type_v="f16", flash_attn="off", cpu_mask="70")
+    assert p.engine_flags() == "-fa off -ctk q8_0 -ctv f16"
+    assert p.launcher() == "taskset 70 " and BenchParams().launcher() == ""
+    assert p.as_record()["kv_type_v"] == "f16" and p.as_record()["cpu_mask"] == "70"
+
+
+def test_shorten_tool_descriptions_keeps_schema():
+    tool = {"type": "function", "function": {
+        "name": "get_weather", "description": "Get the weather. Use it for rain or wind.",
+        "parameters": {"type": "object", "required": ["city"], "properties": {
+            "city": {"type": "string", "description": "City name. For example Paris, France."},
+            "unit": {"type": "string", "enum": ["celsius", "fahrenheit"], "description": "Unit."}}}}}
+    short = tasks.shorten_tool_descriptions([tool], "first-sentence")[0]["function"]
+    assert short["description"] == "Get the weather."
+    assert short["parameters"]["properties"]["city"]["description"] == "City name."
+    assert short["parameters"]["required"] == ["city"]
+    assert short["parameters"]["properties"]["unit"]["enum"] == ["celsius", "fahrenheit"]
+    bare = tasks.shorten_tool_descriptions([tool], "no-params")[0]["function"]
+    assert bare["description"] == "Get the weather."
+    assert all("description" not in p for p in bare["parameters"]["properties"].values())
+    assert tool["function"]["description"].endswith("wind.")  # the original is not changed
+    assert tasks.shorten_tool_descriptions([tool], "full") == [tool]
 
 
 def test_invalid_ids_skip_speed_run_lines(tmp_path):
